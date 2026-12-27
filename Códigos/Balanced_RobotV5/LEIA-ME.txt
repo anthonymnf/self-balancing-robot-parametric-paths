@@ -1,0 +1,50 @@
+# Balanced_RobotV5 — trajetória paramétrica com PID próprio
+
+## Arquivos
+- `Balanced_RobotV5.ino`: DMP, Wi-Fi, PID de equilíbrio e trajetória paramétrica.
+- `PIDController.h`: PID implementado à mão (não usa a biblioteca PID_v1).
+- `motoresv5.ino`: acionamento independente dos motores esquerdo e direito.
+- `server3.h`: interface web e telemetria.
+
+O antigo `pidv5.ino` foi removido: a configuração do PID agora está no `setup()`.
+
+## Como abrir
+Abra `Balanced_RobotV5.ino` na Arduino IDE e mantenha os demais arquivos na mesma pasta.
+Só é preciso a biblioteca MPU6050/I2Cdev (`MPU6050_6Axis_MotionApps20.h`). A `PID_v1` não é mais usada.
+
+## Como a trajetória gera os PWMs
+Para a curva (x(t), y(t)) o código calcula, a cada passo:
+
+    v     = sqrt(x'^2 + y'^2)
+    omega = (x' y'' - y' x'') / (x'^2 + y'^2)
+
+- `v` vira o PWM comum das rodas: PWM = v / TRAJ_MPS_PER_PWM (somado à saída do PID).
+- `omega` vira o PWM diferencial: PWM_dif = TRAJ_TURN_DIRECTION * K_TURN_PWM_PER_RAD * omega.
+  roda esquerda = comum - PWM_dif; roda direita = comum + PWM_dif.
+- `K_TURN_PWM_PER_RAD = WHEEL_TRACK_M / (2 * TRAJ_MPS_PER_PWM)` (cinemática diferencial).
+- `TRAJ_MPS_PER_PWM` vem da calibração: 1,2 m em 4,645 s com PWM 40.
+
+Escolha a curva em `TRAJ_TYPE`: `TRAJ_CIRCLE`, `TRAJ_LINE` ou `TRAJ_SINE`.
+A velocidade ao longo da curva é constante (`TRAJ_REF_SPEED_MPS`); a rampa de partida
+(`TRAJ_RAMP_S`) é refeita sempre que a trajetória é retomada após uma pausa.
+
+## Modo alternativo de avanço (proposta do orientador)
+`TRAJ_FORWARD_MODE = 1` troca o PWM de avanço por inclinação do setpoint do PID:
+setpoint = SETPOINT_PITCH_ANGLE_OFFSET + TRAJ_LEAN_DIRECTION * K_LEAN_DEG_PER_MS * v.
+`K_LEAN_DEG_PER_MS = 8.0` é um valor de EXEMPLO e precisa ser calibrado.
+
+## Parâmetros que devem ser verificados antes do teste
+- `WHEEL_TRACK_M = 0.15`: medir a distância entre os centros das rodas (a senoide anterior usava 0,175).
+- `TRAJ_TURN_DIRECTION = -1`: mudar para `1` se a curva ocorrer no sentido oposto.
+- `TRAJ_FORWARD_PWM`, `TRAJ_CALIBRATION_DISTANCE_M`, `TRAJ_CALIBRATION_TIME_S`: refazer a medição se mudar bateria, piso ou carga.
+- `TRAJ_MAX_TURN_PWM = 40`: limite do PWM diferencial.
+- `TRAJ_CIRCLE_LAPS = 1`: número de voltas (0 = contínua).
+- Faixa de habilitação ±10° (`TRAJ_BALANCE_*`) e `TRAJ_STABLE_TIME_MS = 1000`.
+
+## Limitações
+Malha aberta: `x_ref` e `y_ref` são pontos da curva matemática, não a posição medida do robô.
+Sem encoders não há garantia de que o robô percorra fisicamente a curva. A relação PWM x velocidade
+é considerada linear; em PWM baixo (zona morta dos motores) ela perde precisão.
+A senoide com amplitude 0,40 m e comprimento 0,80 m tem raio mínimo de ~4 cm, menor que a
+largura do robô, e o PWM diferencial satura. Use amplitude menor (ex.: 0,10 m) ou comprimento maior.
+Teste primeiro com as rodas suspensas.
